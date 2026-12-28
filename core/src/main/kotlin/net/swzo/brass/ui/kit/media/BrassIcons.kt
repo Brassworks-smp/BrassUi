@@ -22,6 +22,7 @@ import javax.imageio.ImageIO
  * Adding an icon means painting it into the sheet and adding one entry to the JSON - no code change,
  * and no per-icon file. Sprites are white masks on transparency, so every icon tints with its
  * widget's animated text colour.
+ * A sprite marked `"color": true` keeps its own colours instead: only the tint's alpha is applied.
  * ### Loading
  * The sheet is read through **this class's own** class loader, not Elementa's `UIImage.ofResource`:
  * Elementa resolves that path against `UIImage`'s class, and under NeoForge's module layers Elementa
@@ -39,6 +40,9 @@ object BrassIcons {
     class Icon(private val name: String) {
         val image: UIImage? by lazy { sprite(name) }
 
+        /** Drawn in its own colours, not the tint. */
+        val colored: Boolean get() = atlas[name]?.color == true
+
         val present: Boolean get() = name.isNotEmpty()
     }
 
@@ -48,6 +52,7 @@ object BrassIcons {
         var y: Int = 0
         var w: Int = 0
         var h: Int = 0
+        var color: Boolean = false
     }
 
     private val sheet: BufferedImage? by lazy {
@@ -104,7 +109,7 @@ object BrassIcons {
             m,
             Math.round(x).toDouble(), Math.round(y).toDouble(),
             Math.round(size).toDouble(), Math.round(size).toDouble(),
-            BrassAmbientFade.apply(color),
+            BrassAmbientFade.apply(if (icon.colored) Color(255, 255, 255, color.alpha) else color),
         )
     }
 
@@ -220,12 +225,18 @@ object BrassIcons {
     val SERVER = Icon("server")
     val WIFI = Icon("wifi")
     val CUBE = Icon("cube")
+
+    /** A shaded block in the tint's colour, for distances in blocks. */
+    val BLOCK = Icon("block")
     val CHEST = Icon("chest")
     val SWORD = Icon("sword")
     val PICKAXE = Icon("pickaxe")
     val SHIELD = Icon("shield")
     val POTION = Icon("potion")
     val COIN = Icon("coin")
+
+    /** Create: Numismatics' Spur coin (The Railways Team, LGPL-3.0), in its own colours. */
+    val SPUR = Icon("spur")
     val GEM = Icon("gem")
     val TROPHY = Icon("trophy")
     val GIFT = Icon("gift")

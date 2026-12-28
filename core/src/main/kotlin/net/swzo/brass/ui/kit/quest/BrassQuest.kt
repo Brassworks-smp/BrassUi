@@ -146,6 +146,10 @@ class BrassQuest @JvmOverloads constructor(
             @JvmStatic @JvmOverloads
             fun coins(amount: Int, label: String = "coins"): Reward = Reward("$amount $label", BrassIcons.COIN, amount = amount)
 
+            /** Create: Numismatics' Spur: the amount and its sign, both in the coin's colour. */
+            @JvmStatic
+            fun spur(amount: Int): Reward = Reward("${"%,d".format(amount)}${net.swzo.brass.ui.kit.text.BrassFont.SPUR}", BrassIcons.SPUR, amount = amount)
+
             /** A reward that is a thing rather than a quantity: a title, an unlock, a recipe. */
             @JvmStatic @JvmOverloads
             fun unlock(label: String, icon: BrassIcons.Icon = BrassIcons.KEY, detail: String? = null): Reward =

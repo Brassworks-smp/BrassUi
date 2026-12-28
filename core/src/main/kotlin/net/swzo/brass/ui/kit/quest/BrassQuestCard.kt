@@ -451,7 +451,14 @@ class BrassQuestCard @JvmOverloads constructor(
         (BrassFont.width(this, a.label) + 14f + if (a.icon != null) 13f else 0f).coerceAtLeast(MIN_KEY)
 
     private fun chipWidth(r: BrassQuest.Reward): Float =
-        (if (r.itemId != null) ITEM_LEAD else CHIP_LEAD) + BrassFont.width(this, chipText(r)) + 5f
+        lead(r) + BrassFont.width(this, chipText(r)) + 5f
+
+    /** Room for the reward's icon; an amount of Spur has its sign in the text. */
+    private fun lead(r: BrassQuest.Reward): Float = when {
+        r.itemId != null -> ITEM_LEAD
+        r.label.endsWith(BrassFont.SPUR) -> 4f
+        else -> CHIP_LEAD
+    }
 
     private fun chipText(r: BrassQuest.Reward): String {
         val text = if (r.itemId != null && r.amount > 1) "${r.amount}x ${r.label}" else r.label
@@ -1048,11 +1055,11 @@ class BrassQuestCard @JvmOverloads constructor(
                 val id = r.itemId
                 // A real item sits on the chip at full size; off-game it falls back to an icon like the rest.
                 val drawn = id != null && BrassPlatform.current?.drawItem(matrixStack, id, sx + 1f, sy, 16f, 1, a) == true
-                if (!drawn) {
+                if (!drawn && !r.label.endsWith(BrassFont.SPUR)) {
                     BrassIcons.draw(matrixStack, r.icon ?: BrassIcons.CUBE, sx + 4f, sy + 4f, 8f,
                         withAlpha(if (r.icon != null) Colors.BRASS_300 else Colors.UI_TEXT_DARK, a))
                 }
-                val lead = if (id != null) ITEM_LEAD else CHIP_LEAD
+                val lead = lead(r)
                 BrassFont.draw(matrixStack, this, BrassFont.fit(this, chipText(r), ch[2] - lead - 4f), sx + lead,
                     sy + floor((CHIP_H - BrassFont.LINE) / 2f) + 1f, withAlpha(if (hot) Colors.UI_TEXT_HOVER else Colors.UI_TEXT, a))
             }
