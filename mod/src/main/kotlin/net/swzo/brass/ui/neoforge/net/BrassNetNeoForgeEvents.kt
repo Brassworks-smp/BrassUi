@@ -27,7 +27,7 @@ object BrassNetNeoForgeEvents {
     }
 
     /**
-     * Publish a PermissionAPI node per registered action, so permission mods can override the op-level
+     * Publish a PermissionAPI node per permission of the registered actions, so permission mods can override the op-level
      * default. Discovery is idempotent and runs here too because this event can fire before or after
      * [registerPayloads] - whichever comes first, the actions are known by the time nodes are needed.
      */
@@ -35,7 +35,8 @@ object BrassNetNeoForgeEvents {
     @JvmStatic
     fun gatherPermissions(event: PermissionGatherEvent.Nodes) {
         NeoForgeNetDiscovery.discoverAndLoad()
-        for (action in BrassNet.registry.all()) {
+        // Actions may share a permission; NeoForge stops the server over a node added twice.
+        for (action in BrassNet.registry.all().distinctBy { it.permission }) {
             event.addNodes(NeoForgeAuthorizer.nodeFor(action))
         }
     }
