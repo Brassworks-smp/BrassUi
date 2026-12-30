@@ -3,6 +3,7 @@ package net.swzo.brass.ui
 import net.swzo.brass.ui.kit.quest.BrassQuest
 import net.swzo.brass.ui.kit.quest.BrassQuest.Status
 import net.swzo.brass.ui.kit.quest.BrassQuestFormat
+import net.swzo.brass.ui.kit.quest.BrassQuestOrder
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -138,5 +139,20 @@ class BrassQuestTest {
         assertTrue(log.isEmpty(), "setting the same status fires nothing")
         q.status = Status.CLAIMED
         assertEquals(listOf("ACTIVE>CLAIMED", "grant", "claim"), log)
+    }
+
+    private fun board() = listOf("a" to Status.LOCKED, "b" to Status.AVAILABLE, "c" to Status.LOCKED, "d" to Status.ACTIVE, "e" to Status.AVAILABLE, "f" to Status.AVAILABLE)
+        .map { (id, st) -> BrassQuest(id, id, status = st) }
+
+    @Test
+    fun missionsThatCantBeTakenComeLast() {
+        assertEquals("bdefac", BrassQuestOrder.lockedLast(board(), 0L).joinToString("") { it.id })
+    }
+
+    @Test
+    fun overviewShowsWhatIsUnderWayThenWhatIsOpen() {
+        assertEquals("dbe", BrassQuestOrder.highlights(board(), 0L).joinToString("") { it.id })
+        assertEquals("ac", BrassQuestOrder.highlights(board().filter { it.status == Status.LOCKED }, 0L).joinToString("") { it.id }, "locked ones only when there is nothing else")
+        assertTrue(BrassQuestOrder.highlights(emptyList(), 0L).isEmpty())
     }
 }

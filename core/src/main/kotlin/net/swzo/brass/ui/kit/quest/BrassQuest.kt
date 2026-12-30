@@ -233,6 +233,18 @@ class BrassQuest @JvmOverloads constructor(
     fun reset(): BrassQuest = apply { objectives.forEach { it.progress = 0 } }
 }
 
+/** Which missions come first; pure, so tested off-game. */
+object BrassQuestOrder {
+    /** The same order, with those that can't be taken now at the end. */
+    fun lockedLast(quests: List<BrassQuest>, now: Long): List<BrassQuest> =
+        quests.sortedBy { it.effectiveStatus(now) == BrassQuest.Status.LOCKED }
+
+    /** The [most] missions worth a place on an overview: under way first, then open ones, locked ones only to fill up. */
+    @JvmOverloads
+    fun highlights(quests: List<BrassQuest>, now: Long, most: Int = 3): List<BrassQuest> =
+        lockedLast(quests.sortedBy { it.effectiveStatus(now) != BrassQuest.Status.ACTIVE }, now).take(most)
+}
+
 /** Text helpers for quests; pure, so tested off-game. */
 object BrassQuestFormat {
 

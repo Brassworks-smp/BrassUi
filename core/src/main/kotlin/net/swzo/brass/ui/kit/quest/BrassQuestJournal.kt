@@ -15,6 +15,7 @@ import net.swzo.brass.ui.Colors
 import net.swzo.brass.ui.kit.base.BrassAccent
 import net.swzo.brass.ui.kit.base.BrassChrome
 import net.swzo.brass.ui.kit.base.BrassWidget
+import net.swzo.brass.ui.kit.input.BrassButton
 import net.swzo.brass.ui.kit.input.BrassDropdown
 import net.swzo.brass.ui.kit.layout.BrassFlow
 import net.swzo.brass.ui.kit.layout.BrassPages
@@ -38,8 +39,8 @@ import kotlin.math.floor
  *   Production, Farming...). Rows show what matters at a glance - open missions, done/total and a
  *   progress hairline per line. Narrow journals fold it to icons (names in tooltips).
  * - The **page** slides up or down as you move through the sidebar: the Overview (ready to claim, tracked
- *   quests, a progress tile per line), a mission board grouped Ready / In progress / Available / Completed
- *   (one source dropdown, no filter rows), or a quest line's tree.
+ *   quests, a few missions of each board with a key to the rest, a progress tile per line), a mission board
+ *   grouped Ready / In progress / Available / Completed, locked ones last (one source dropdown, no filter rows), or a quest line's tree.
  * - The **card** on the right shows the selected quest; it stays put and glides from quest to quest, and
  *   follows a tree's prerequisite locks. Every page remembers what was picked on it.
  * - A line can start **hidden** and arrive later with [reveal]: its row grows into the sidebar with a gold
@@ -337,6 +338,16 @@ class BrassQuestJournal @JvmOverloads constructor(
             tracked.forEach { body.add(row(it, BrassQuestCard.Style.TRACKER), gap(BrassSpacing.TIGHT)) }
             body.add(gap(BrassSpacing.SECTION_GAP - BrassSpacing.TIGHT))
         }
+        // a few of each board's missions they can do something about, and the way to the rest
+        val boards = entries.filter { it.kind == Kind.BOARD && it.revealed }
+        val now = System.currentTimeMillis()
+        for (e in boards) {
+            val open = e.quests().filter { it.effectiveStatus(now) != BrassQuest.Status.CLAIMED }
+            val all = BrassButton("Show all") { side.select(e.id) }
+            body.add(header(e.title, open.size.takeIf { it > 0 }).trailing(all, SHOW_ALL_W), gap(4f))
+            BrassQuestOrder.highlights(open.filter { it !in ready && it !in tracked }, now).forEach { body.add(row(it, BrassQuestCard.Style.COMPACT), gap(1f)) }
+            body.add(gap(BrassSpacing.SECTION_GAP))
+        }
         val lines = entries.filter { it.kind == Kind.LINE && it.revealed }
         if (lines.isNotEmpty()) {
             body.add(header("Quest lines"), gap(4f))
@@ -345,7 +356,7 @@ class BrassQuestJournal @JvmOverloads constructor(
             flow.constrain { width = 100.percent(); height = basicHeightConstraint { flow.contentHeight() } }
             body.add(flow)
         }
-        if (ready.isEmpty() && tracked.isEmpty() && lines.isEmpty()) {
+        if (ready.isEmpty() && tracked.isEmpty() && boards.isEmpty() && lines.isEmpty()) {
             body.add(BrassEmptyState(BrassIcons.SCROLL, "No quests yet", "New quests show up here").also {
                 it.chrome = BrassChrome.NONE
                 it.constrain { width = 100.percent(); height = 90.pixels() }
@@ -467,7 +478,7 @@ class BrassQuestJournal @JvmOverloads constructor(
                 "In progress" to { s -> s == BrassQuest.Status.ACTIVE || s == BrassQuest.Status.FAILED },
                 "Available" to { s -> s == BrassQuest.Status.AVAILABLE || s == BrassQuest.Status.LOCKED },
                 "Completed" to { s -> s == BrassQuest.Status.CLAIMED },
-            ).map { (title, test) -> title to filtered.filter { test(it.effectiveStatus(now)) } }.filter { it.second.isNotEmpty() }
+            ).map { (title, test) -> title to BrassQuestOrder.lockedLast(filtered.filter { test(it.effectiveStatus(now)) }, now) }.filter { it.second.isNotEmpty() }
             shown = groups.flatMap { it.second }
             list.clear()
             rows.clear()
@@ -519,6 +530,7 @@ class BrassQuestJournal @JvmOverloads constructor(
         private const val DROPDOWN_W = 110f
         private const val TILE_MIN = 110f
         private const val TILE_H = 30f
+        private const val SHOW_ALL_W = 58f
         private const val ANY = "*"
         private const val SEASONAL = "Seasonal"
     }
