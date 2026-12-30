@@ -9,6 +9,7 @@ import net.swzo.brass.ui.kit.base.BrassFocusable
 import net.swzo.brass.ui.kit.base.BrassWidget
 import net.swzo.brass.ui.kit.paint.BrassCard
 import net.swzo.brass.ui.kit.paint.BrassPaint
+import org.lwjgl.glfw.GLFW
 import java.awt.Color
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -38,6 +39,12 @@ abstract class BrassVirtualList<T>(
     private var scroll = 0f
 
     protected open val headerHeight: Float get() = 0f
+
+    /** Room above the first row and below the last one. */
+    protected open val bodyPad: Float get() = 0f
+
+    /** Whether there's more than fits, and so a scrollbar at the right edge. */
+    protected val scrolls: Boolean get() = syncBar().scrollable
 
     protected open fun paintHeader(m: UMatrixStack, x: Float, y: Float, w: Float) {}
 
@@ -108,13 +115,13 @@ abstract class BrassVirtualList<T>(
 
     protected fun bodyHeight() = (getHeight() - headerHeight).coerceAtLeast(0f)
 
-    private fun contentHeight() = items.size * rowHeight
+    private fun contentHeight() = items.size * rowHeight + bodyPad * 2
 
     private fun clampScroll(v: Float) = syncBar().clamp(v)
 
     protected fun rowAt(localY: Float): Int {
         if (localY < headerHeight) return -1
-        val index = floor((localY - headerHeight + scroll) / rowHeight).toInt()
+        val index = floor((localY - headerHeight - bodyPad + scroll) / rowHeight).toInt()
         return if (index in items.indices) index else -1
     }
 
@@ -136,7 +143,7 @@ abstract class BrassVirtualList<T>(
     }
 
     fun scrollTo(index: Int) {
-        scroll = syncBar().reveal(scroll, index * rowHeight, rowHeight)
+        scroll = syncBar().reveal(scroll, index * rowHeight, rowHeight + bodyPad * 2)
     }
 
     fun scrollToEnd() { scroll = clampScroll(Float.MAX_VALUE) }
@@ -152,6 +159,30 @@ abstract class BrassVirtualList<T>(
         selectedIndex = next
         scrollTo(next)
         onSelect?.invoke(items[next], next)
+    }
+
+    /** Arrows, Page Up and Down, Home and End: along the rows of a list to choose from, else through the text (Left and Right too, where it is wider). */
+    override fun onKeyPressed(keyCode: Int): Boolean {
+        val page = floor(bodyHeight() / rowHeight).toInt().coerceAtLeast(1)
+        val chooses = onSelect != null
+        if (!chooses && hBar.scrollable && (keyCode == GLFW.GLFW_KEY_LEFT || keyCode == GLFW.GLFW_KEY_RIGHT)) {
+            hScroll = hBar.clamp(hScroll + if (keyCode == GLFW.GLFW_KEY_LEFT) -24f else 24f)
+            return true
+        }
+        val at = if (chooses) selectedIndex else 0
+        val next = listKeyStep(keyCode, at, items.size, page) ?: return false
+        when {
+            !chooses -> scroll = clampScroll(when (keyCode) {
+                GLFW.GLFW_KEY_HOME -> 0f
+                GLFW.GLFW_KEY_END -> Float.MAX_VALUE
+                GLFW.GLFW_KEY_UP -> scroll - rowHeight
+                GLFW.GLFW_KEY_DOWN -> scroll + rowHeight
+                GLFW.GLFW_KEY_PAGE_UP -> scroll - page * rowHeight
+                else -> scroll + page * rowHeight
+            })
+            next != selectedIndex -> { selectedIndex = next; scrollTo(next); onSelect?.invoke(items[next], next) }
+        }
+        return true
     }
 
 
@@ -278,11 +309,11 @@ abstract class BrassVirtualList<T>(
         // Rows are drawn BEFORE the header so a row scrolling up passes underneath it.
         val bodyTop = y + headerHeight
         val viewport = bodyHeight()
-        val first = floor(scroll / rowHeight).toInt().coerceAtLeast(0)
-        val last = ceil((scroll + viewport) / rowHeight).toInt().coerceAtMost(items.size)
+        val first = floor((scroll - bodyPad) / rowHeight).toInt().coerceAtLeast(0)
+        val last = ceil((scroll - bodyPad + viewport) / rowHeight).toInt().coerceAtMost(items.size)
 
         for (i in first until last) {
-            val ry = bodyTop + i * rowHeight - scroll
+            val ry = bodyTop + bodyPad + i * rowHeight - scroll
             val bg = rowBackground(i)
             if (i == selectedIndex && bg == SELECTED) BrassPaint.selection(m, x + 1f, ry, x + w - 1f, ry + rowHeight)
             else bg?.let { BrassPaint.rectSnapped(m, x + 1f, ry, x + w - 1f, ry + rowHeight, it) }
@@ -291,10 +322,24 @@ abstract class BrassVirtualList<T>(
             paintRow(m, items[i], i, x - hScroll, ry, w)
         }
 
+        // A row cut by the edge ends at the frame, not on it.
+        if (headerHeight <= 0f) {
+            BrassPaint.rect(m, x, y, x + w, y + 1f, Colors.UI_OUTER_BORDER)
+            BrassPaint.rect(m, x + 1f, y + 1f, x + w - 1f, y + 2f, Colors.UI_INNER_BORDER)
+        }
+        BrassPaint.rect(m, x + 1f, y + h - 2f, x + w - 1f, y + h - 1f, Colors.UI_INNER_BORDER)
+        BrassPaint.rect(m, x, y + h - 1f, x + w, y + h, Colors.UI_OUTER_BORDER)
+
         if (headerHeight > 0f) paintHeader(m, x, y, w)
 
         // Full-viewport chrome, over the rows and under the scrollbar.
         paintOverlay(m, x, bodyTop, w, viewport)
+
+        // Rows wider than the view run over its sides.
+        if (hContent > 0f) for ((edge, inner) in listOf(x to x + 1f, x + w - 1f to x + w - 2f)) {
+            BrassPaint.rect(m, inner, y + 1f, inner + 1f, y + h - 1f, Colors.UI_INNER_BORDER)
+            BrassPaint.rect(m, edge, y, edge + 1f, y + h, Colors.UI_OUTER_BORDER)
+        }
 
         // Painted with the same track wash and BrassCard.grip a BrassScrollbar uses. The list scrolls
         // itself so it cannot reuse the component, but it can and must reuse the drawing.
@@ -322,4 +367,19 @@ abstract class BrassVirtualList<T>(
             get() = Color(Colors.UI_ACCENT.red, Colors.UI_ACCENT.green, Colors.UI_ACCENT.blue, 46)
         val TRACK: Color get() = Colors.SCROLL_TRACK
     }
+}
+
+/** The row a key leads to from row [at] (-1: none chosen yet) of [count]; null: not a key of a list, or nothing in it. */
+internal fun listKeyStep(keyCode: Int, at: Int, count: Int, page: Int): Int? {
+    if (count == 0) return null
+    val to = when (keyCode) {
+        GLFW.GLFW_KEY_UP -> at - 1
+        GLFW.GLFW_KEY_DOWN -> at + 1
+        GLFW.GLFW_KEY_PAGE_UP -> at - page
+        GLFW.GLFW_KEY_PAGE_DOWN -> if (at < 0) page - 1 else at + page
+        GLFW.GLFW_KEY_HOME -> 0
+        GLFW.GLFW_KEY_END -> count - 1
+        else -> return null
+    }
+    return to.coerceIn(0, count - 1)
 }

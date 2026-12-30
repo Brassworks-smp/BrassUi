@@ -3,6 +3,7 @@ package net.swzo.brass.ui.kit.text
 
 import gg.essential.universal.UMatrixStack
 import net.swzo.brass.ui.Colors
+import net.swzo.brass.ui.kit.layout.BrassScrollbar
 import net.swzo.brass.ui.kit.layout.BrassVirtualList
 import net.swzo.brass.ui.kit.paint.BrassPaint
 import java.awt.Color
@@ -24,9 +25,12 @@ class BrassCodeView(
 
     class Line(val number: Int, val spans: List<BrassSyntax.Span>)
 
-    private var scrollX = 0f
+    private var source = ""
 
-    private var widest = 0f
+    /** Not measured yet: how wide a line is depends on the font of the tree this goes into. */
+    private var unmeasured = true
+
+    override val bodyPad: Float get() = ROOM
 
     var markers: Set<Int> = emptySet()
 
@@ -34,29 +38,34 @@ class BrassCodeView(
 
     init {
         setCode(code, language)
-        onMouseScroll { e ->
-            if (gg.essential.universal.UKeyboard.isShiftKeyDown()) {
-                scrollX = (scrollX - e.delta.toFloat() * BrassFont.LINE * 2f)
-                    .coerceIn(0f, (widest - textWidth()).coerceAtLeast(0f))
-                e.stopPropagation()
-            }
-        }
     }
 
     fun setCode(code: String, language: String? = this.language) {
         this.language = language
-        val highlighted = BrassSyntax.highlight(language, code)
+        source = code
+        // The font has no tab: it would draw a box with "HT" in it.
+        val highlighted = BrassSyntax.highlight(language, code.replace("\t", TAB))
         setItems(highlighted.mapIndexed { index, spans -> Line(index + 1, spans) })
-        widest = items.maxOfOrNull { line -> line.spans.sumOf { BrassFont.width(this, it.text).toDouble() }.toFloat() }
-            ?: 0f
-        scrollX = 0f
+        unmeasured = true
+        hScroll = 0f
         scrollOffset = 0f
     }
 
-    fun text(): String = items.joinToString("\n") { line -> line.spans.joinToString("") { it.text } }
+    /** The code as it was given. */
+    fun text(): String = source
+
+    @Suppress("PARAMETER_NAME_CHANGED_ON_OVERRIDE")
+    override fun drawContent(matrixStack: UMatrixStack, bx: Int, by: Int, bw: Int, bh: Int) {
+        if (unmeasured) {
+            unmeasured = false
+            val widest = items.maxOfOrNull { line -> line.spans.sumOf { BrassFont.width(this, it.text).toDouble() }.toFloat() } ?: 0f
+            hContent = gutterWidth() + PAD * 2 + widest
+        }
+        super.drawContent(matrixStack, bx, by, bw, bh)
+    }
 
     private fun chipRect(x: Float, y: Float, w: Float): FloatArray {
-        val x2 = x + w - CHIP_MARGIN
+        val x2 = x + w - CHIP_MARGIN - if (scrolls) BrassScrollbar.WIDTH + 1f else 0f // beside the scrollbar, not under it
         val y1 = y + CHIP_MARGIN
         return floatArrayOf(x2 - BrassCopyChip.SIZE, y1, x2, y1 + BrassCopyChip.SIZE)
     }
@@ -82,13 +91,11 @@ class BrassCodeView(
         return GUTTER_PAD * 2 + BrassFont.width(this, "0".repeat(digits))
     }
 
-    private fun textWidth(): Float = (getWidth() - gutterWidth() - PAD * 2).coerceAtLeast(1f)
-
     override fun rowBackground(index: Int): Color? = null
 
     override fun paintRow(m: UMatrixStack, item: Line, index: Int, x: Float, y: Float, w: Float) {
         val gw = gutterWidth()
-        val ry = y + TOP_PAD // Offset rows down so line 1 doesn't collide with the top border
+        val left = x + hScroll // the view's own edge: x has moved with the text
 
         // Paint highlight only across the code section
         val bg = when {
@@ -97,15 +104,15 @@ class BrassCodeView(
             else -> null
         }
         if (bg != null) {
-            BrassPaint.rectSnapped(m, x + gw, ry, x + w - BORDER, ry + rowHeight, bg)
+            BrassPaint.rectSnapped(m, left + gw, y, left + w - BORDER, y + rowHeight, bg)
         }
 
-        var cx = x + gw + PAD - scrollX
-        val right = x + w - BORDER
+        var cx = x + gw + PAD
+        val right = left + w - BORDER
         for (span in item.spans) {
             val sw = BrassFont.width(this, span.text)
-            if (cx + sw >= x + gw && cx <= right) {
-                BrassFont.draw(m, this, span.text, cx, ry + 1f, span.color)
+            if (cx + sw >= left + gw && cx <= right) {
+                BrassFont.draw(m, this, span.text, cx, y + 1f, span.color)
             }
             cx += sw
             if (cx > right) break
@@ -132,15 +139,18 @@ class BrassCodeView(
         // border right where the gutter sits - those two rules just stopped partway across the card.
         // Leaving the fill out lets the card's own border continue underneath uninterrupted.
 
+        // Only once the text has moved under it does it hide that, short of the border.
+        if (hScroll > 0f) BrassPaint.rectSnapped(m, x + BORDER * 2, y + BORDER * 2, x + gw, y + h - BORDER * 2, Colors.UI_INNER_BG)
+
         // Hairline vertical divider between gutter and code area.
         BrassPaint.rectSnapped(m, x + gw - BORDER, top, x + gw, bottom, GUTTER_EDGE)
 
-        // Line numbers, aligned with the TOP_PAD offset the rows use.
+        // Line numbers, beside their rows.
         val first = kotlin.math.floor(scrollOffset / rowHeight).toInt().coerceAtLeast(0)
         val last = kotlin.math.ceil((scrollOffset + h) / rowHeight).toInt().coerceAtMost(items.size)
         for (i in first until last) {
             val line = items[i]
-            val ry = y + TOP_PAD + i * rowHeight - scrollOffset
+            val ry = y + bodyPad + i * rowHeight - scrollOffset
             if (ry + rowHeight < top || ry > bottom) continue
             val label = line.number.toString()
             BrassFont.draw(
@@ -176,7 +186,8 @@ class BrassCodeView(
 
         private const val PAD = 4f
         private const val GUTTER_PAD = 4f
-        private const val TOP_PAD = 4f
+        private const val ROOM = 4f
+        private const val TAB = "    "
         private const val BORDER = 1f
         private const val CHIP_MARGIN = 3f
 

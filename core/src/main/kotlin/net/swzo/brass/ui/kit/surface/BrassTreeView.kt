@@ -183,10 +183,8 @@ class BrassTreeView<T>(
     }
 
     override fun onKeyPressed(keyCode: Int): Boolean {
-        val node = items.getOrNull(selectedIndex) ?: return false
+        val node = items.getOrNull(selectedIndex) ?: return super.onKeyPressed(keyCode)
         return when (keyCode) {
-            GLFW.GLFW_KEY_UP -> { moveSelection(-1); true }
-            GLFW.GLFW_KEY_DOWN -> { moveSelection(1); true }
             GLFW.GLFW_KEY_LEFT -> {
                 if (node.hasChildren && isExpanded(node.item)) toggle(node.item) else moveToParent(node)
                 true
@@ -195,7 +193,7 @@ class BrassTreeView<T>(
                 if (node.hasChildren && !isExpanded(node.item)) toggle(node.item) else moveSelection(1)
                 true
             }
-            else -> false
+            else -> super.onKeyPressed(keyCode)
         }
     }
 
