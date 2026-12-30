@@ -220,6 +220,17 @@ class BrassChat(
         BrassTextArea.heightForLines(entry.lineCount.coerceAtMost(MAX_COMPOSER_LINES))
 
 
+    /** Reading only: nothing can be typed or sent, for [reason] (its tooltip). The placeholder should say so too. */
+    fun lock(reason: String) {
+        entry.disable(reason)
+        send.disable(reason)
+    }
+
+    fun unlock() {
+        entry.enable()
+        send.enable()
+    }
+
     /** Append a message and scroll to it. Safe to call from any UI code; not thread-safe. */
     fun add(message: Message) {
         messages[message.id] = message

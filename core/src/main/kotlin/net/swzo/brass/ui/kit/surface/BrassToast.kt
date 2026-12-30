@@ -28,6 +28,9 @@ import java.util.*
  * of one that is still visibly sliding away (it is only removed from the list when it is genuinely
  * gone), and when a toast at the bottom does leave, everything above it slides down to fill the gap
  * instead of leaving a hole in the column.
+ * ### Long messages
+ * A message too long for one line wraps (up to [MAX_LINES], then an ellipsis): the toast grows upward
+ * and stays longer, so it can be read.
  * ### Sticky toasts
  * A toast normally expires after [LIFE]. Pass `sticky = true` for one that stays until something closes
  * it - the close button, or [close] from code. That is the case for progress: a download toast should
@@ -67,6 +70,18 @@ class BrassToast private constructor(
 
     var progress: Float? = null
 
+    private var lines = listOf(message)
+    private val tall: Float get() = (H + (lines.size - 1) * BrassFont.LINE).toFloat()
+    /** A line's worth of [LIFE], and the time further lines take to read. */
+    private val life: Long get() = LIFE + (lines.size - 1) * READ_LINE_MS
+
+    private fun wrapTo(width: Float) {
+        val room = width - TEXT_ROOM
+        val all = BrassFont.wrap(this, message, room)
+        lines = if (all.size <= MAX_LINES) all.ifEmpty { listOf(message) }
+            else all.take(MAX_LINES - 1) + BrassFont.fit(this, all.drop(MAX_LINES - 1).joinToString(" "), room)
+    }
+
     init {
         entranceEnabled = false
     }
@@ -79,10 +94,11 @@ class BrassToast private constructor(
 
     override fun drawContent(m: UMatrixStack, x: Int, y: Int, w: Int, h: Int) {
         BrassIcons.draw(m, type.icon, (x + 8).toFloat(), (y + (h - 8) / 2f), 8f, textColor)
-        val ty = y + (h - BrassFont.LINE) / 2 + 1
-        // ellipsise rather than let a long message run past the chip; leave room for the close button
-        val show = BrassFont.fit(this, message, (w - 46).toFloat())
-        BrassFont.draw(m, this, show, (x + 22).toFloat(), ty.toFloat(), textColor, true)
+        val ty = y + (h - BrassFont.LINE * lines.size) / 2 + 1
+        lines.forEachIndexed { i, line ->
+            // a word longer than the line still ends in an ellipsis; the close button keeps its room
+            BrassFont.draw(m, this, BrassFont.fit(this, line, w - TEXT_ROOM), (x + 22).toFloat(), (ty + i * BrassFont.LINE).toFloat(), textColor, true)
+        }
 
         // A progress toast reads its state from a hairline along the bottom edge rather than a full
         // BrassProgressBar - a card inside a card, at this size, is unreadable.
@@ -97,7 +113,7 @@ class BrassToast private constructor(
         val elapsed = now - born
 
         // A non-sticky toast starts closing itself once its time is up.
-        if (!sticky && closingAt == 0L && elapsed > LIFE - SLIDE_MS) close()
+        if (!sticky && closingAt == 0L && elapsed > life - SLIDE_MS) close()
 
         // Horizontal slide: ease-out on the way in, and back out again once closing.
         val slideIn = (elapsed / SLIDE_MS.toFloat()).coerceIn(0f, 1f)
@@ -124,9 +140,8 @@ class BrassToast private constructor(
         val r = root ?: return slot.value
         val stack = live[r] ?: return 0f
         val index = stack.indexOf(this).coerceAtLeast(0)
-        val rootH = r.getHeight()
-        val slot = index.coerceAtMost(maxSlot(rootH))
-        return (rootH - MARGIN - H - slot * (H + GAP)).coerceAtLeast(4f)
+        val below = stack.take(index).sumOf { (it.tall + GAP).toDouble() }.toFloat()
+        return (r.getHeight() - MARGIN - tall - below).coerceAtLeast(4f)
     }
 
     private fun remove() {
@@ -145,6 +160,10 @@ class BrassToast private constructor(
         private const val H = 22
         private const val GAP = 6
         private const val MARGIN = 16
+        /** The icon, the close button and the space around them. */
+        private const val TEXT_ROOM = 46f
+        private const val MAX_LINES = 4
+        private const val READ_LINE_MS = 1300L
 
         /**
          * Live toasts per screen root, bottom-most first. Weak, because a root dies with its screen and
@@ -190,6 +209,11 @@ class BrassToast private constructor(
             }
             t childOf screenRoot
             t.isFloating = true
+            t.wrapTo(w)
+            t.constrain { height = t.tall.pixels() }
+            // Tall ones fill the column sooner than their number says.
+            var used = MARGIN + stack.sumOf { (it.tall + GAP).toDouble() }.toFloat()
+            for (old in stack.toList()) if (old !== t && used > screenRoot.getHeight()) { used -= old.tall + GAP; old.close() }
 
             // Every toast is dismissible by hand, sticky or not - a notification you cannot get rid of
             // is an obstruction, and for a sticky one it is the only way out.

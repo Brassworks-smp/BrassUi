@@ -136,6 +136,8 @@ class BrassQuestJournal @JvmOverloads constructor(
         } childOf md.detail
         pane.add(card)
         card.fillHeight = { pane.getHeight() - BrassWidget.BLEED_TOP }
+        card.footerStop = { pane.getBottom() }
+        card.showActions = false // until there is a quest
 
         pages.selection.onChange { index ->
             val e = entries.getOrNull(index) ?: return@onChange
@@ -160,7 +162,14 @@ class BrassQuestJournal @JvmOverloads constructor(
     private fun firstOf(e: Entry): BrassQuest? = when (e.kind) {
         Kind.LINE -> e.tree?.let { t -> t.selectedId?.let { t.quest(it) } } ?: e.quests().firstOrNull()
         Kind.BOARD -> e.board?.shown?.firstOrNull()
-        Kind.OVERVIEW -> readyQuests().firstOrNull() ?: trackedQuests().firstOrNull()
+        Kind.OVERVIEW -> readyQuests().firstOrNull() ?: trackedQuests().firstOrNull() ?: nextQuest()
+    }
+
+    /** What to do next, when nothing waits or is followed: the first quest under way, else the first one open to them. */
+    private fun nextQuest(): BrassQuest? = allQuests().let { all ->
+        all.firstOrNull { it.status == BrassQuest.Status.ACTIVE } ?: all.firstOrNull {
+            it.status == BrassQuest.Status.AVAILABLE && owner(it)?.tree?.lockReasonOf(it) == null
+        }
     }
 
     /** A quest line: a sidebar row opening a [BrassQuestTree] that [build] fills. */
@@ -258,6 +267,7 @@ class BrassQuestJournal @JvmOverloads constructor(
         val home = if (e.kind == Kind.OVERVIEW) owner(quest) else e
         card.lockOf = home?.tree?.let { t -> t::lockReasonOf }
         card.quest = quest
+        card.showActions = true
         hasCard = true
         e.board?.mark(quest)
         if (e.kind == Kind.OVERVIEW) overviewRows.forEach { it.selected = it.quest === quest }

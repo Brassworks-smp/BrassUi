@@ -1,6 +1,7 @@
 package net.swzo.brass.ui.kit.quest
 
 import gg.essential.elementa.UIComponent
+import gg.essential.elementa.components.UIContainer
 import gg.essential.elementa.components.Window
 import gg.essential.elementa.dsl.basicHeightConstraint
 import gg.essential.elementa.dsl.basicWidthConstraint
@@ -100,6 +101,12 @@ class BrassQuestCard @JvmOverloads constructor(
      */
     var fillHeight: (() -> Float)? = null
 
+    /**
+     * FULL only, a card in a scrolling pane: the screen y of the pane's bottom edge. A card longer than the pane keeps its
+     * footer there, over the text scrolling behind it, so its keys are always in sight.
+     */
+    var footerStop: (() -> Float)? = null
+
     /** Milestones only: a slow band of light sweeping across the header every few seconds (off by default). */
     var shimmer = false
 
@@ -136,6 +143,7 @@ class BrassQuestCard @JvmOverloads constructor(
     private var actions: List<Action> = emptyList()
     private val keys = List(MAX_KEYS) { ActionKey(it) }
     private val strip = RewardStrip()
+    private val backing = FooterBacking()
 
     private var geoFrame = -1L
     private var geoWidth = -1f
@@ -157,11 +165,12 @@ class BrassQuestCard @JvmOverloads constructor(
         } childOf this
         BrassTooltip.attachLazy(strip, { strip.hovered()?.let { r -> r.itemId?.let { BrassPlatform.current?.itemName(it) } ?: r.label } ?: "" }, { strip.hovered()?.detail })
 
+        backing childOf this
         keys.forEach { key ->
             key.entranceEnabled = false
             key.constrain {
                 x = basicXConstraint { this@BrassQuestCard.getLeft() + layout().keyX.getOrElse(key.slot) { 0f } }
-                y = basicYConstraint { this@BrassQuestCard.getTop() + layout().footerY + layout().keyRow.getOrElse(key.slot) { 0f } }
+                y = basicYConstraint { this@BrassQuestCard.getTop() + layout().footerY - lift() + layout().keyRow.getOrElse(key.slot) { 0f } }
                 width = basicWidthConstraint { layout().keyW.getOrElse(key.slot) { 0f } }
                 height = KEY_H.pixels()
             } childOf this
@@ -274,6 +283,8 @@ class BrassQuestCard @JvmOverloads constructor(
         val rewardsH: Float = 0f,
         val chips: List<FloatArray> = emptyList(),
         val footerY: Float = 0f,
+        /** The keys' rows (0: no footer). */
+        val footerH: Float = 0f,
         val barY: Float = -1f,
         val barRight: Float = 0f,
         val keyX: List<Float> = emptyList(),
@@ -308,8 +319,21 @@ class BrassQuestCard @JvmOverloads constructor(
         }
     }
 
-    private fun objectiveRowH(o: BrassQuest.Objective): Float =
-        if (showObjectiveBars && o.target > 1 && style == Style.FULL) BrassFont.LINE + BAR_GAP + BAR_H else BrassFont.LINE.toFloat()
+    private fun objectiveRowH(o: BrassQuest.Objective, w: Float): Float {
+        val text = objectiveLines(o, w).size * BrassFont.LINE.toFloat()
+        return if (showObjectiveBars && o.target > 1 && style == Style.FULL) text + BAR_GAP + BAR_H else text
+    }
+
+    /** What's asked, in [w] beside its count: on the full card up to two lines, elsewhere cut to one. */
+    private fun objectiveLines(o: BrassQuest.Objective, w: Float): List<String> {
+        val label = if (o.hidden) "???" else o.label
+        val counter = if (o.hidden) "" else o.counter()
+        val room = w - CHECK - 4f - (if (counter.isEmpty()) 0f else BrassFont.width(this, counter) + 6f)
+        if (style != Style.FULL || BrassFont.width(this, label) <= room) return listOf(BrassFont.fit(this, label, room))
+        val lines = BrassFont.wrap(this, label, room)
+        return if (lines.size <= 2) lines.ifEmpty { listOf(label) }.map { BrassFont.fit(this, it, room) }
+            else listOf(BrassFont.fit(this, lines[0], room), BrassFont.fit(this, lines.drop(1).joinToString(" "), room))
+    }
 
     private fun layoutFull(w: Float): Geo {
         val inner = (w - PAD * 2).coerceAtLeast(0f)
@@ -342,7 +366,7 @@ class BrassQuestCard @JvmOverloads constructor(
             val (shown, more) = visibleObjectives()
             for (o in shown) {
                 rows += Row(y, o)
-                y += objectiveRowH(o) + ROW_GAP
+                y += objectiveRowH(o, inner) + ROW_GAP
             }
             if (more != 0) {
                 rows += Row(y, null, more)
@@ -404,7 +428,8 @@ class BrassQuestCard @JvmOverloads constructor(
         val hasFooter = keyW.isNotEmpty() || inline
         var footerY = y
         val keyRows = if (stacked) keyW.size else 1
-        if (hasFooter) y += keyRows * (KEY_H + BrassWidget.BLEED_BOTTOM) + (keyRows - 1) * KEY_GAP else y -= if (ownRow) BAR_ROW_GAP else SECTION_GAP
+        val footerH = if (hasFooter) keyRows * (KEY_H + BrassWidget.BLEED_BOTTOM) + (keyRows - 1) * KEY_GAP else 0f
+        if (hasFooter) y += footerH else y -= if (ownRow) BAR_ROW_GAP else SECTION_GAP
         // Fill a taller pane: everything above stays put, the bar row and footer drop to the bottom.
         val extra = ((fillHeight?.invoke() ?: 0f) - (y + PAD)).coerceAtLeast(0f)
         footerY += extra
@@ -424,6 +449,7 @@ class BrassQuestCard @JvmOverloads constructor(
             rewardsH = rewardsH,
             chips = chips,
             footerY = footerY,
+            footerH = footerH,
             barY = if (inline) footerY + floor((KEY_H - BAR_H - 2f) / 2f) else -1f,
             barRight = barRight,
             keyX = keyX,
@@ -466,6 +492,49 @@ class BrassQuestCard @JvmOverloads constructor(
     }
 
     // ---- painting -------------------------------------------------------------------------------
+
+    /** How far the footer is raised to stay in sight ([footerStop]); never over the header. */
+    private fun lift(): Float {
+        val stop = footerStop?.invoke() ?: return 0f
+        val g = layout()
+        if (g.footerH <= 0f) return 0f
+        return (getTop() + g.footerY + g.footerH + PAD - stop).coerceIn(0f, (g.footerY - g.headerBottom).coerceAtLeast(0f))
+    }
+
+    /** The footer's ground while it is raised (the text runs behind it), and its progress bar. */
+    private inner class FooterBacking : UIContainer() {
+        init {
+            constrain {
+                x = basicXConstraint { this@BrassQuestCard.getLeft() + 1f }
+                y = basicYConstraint { this@BrassQuestCard.getTop() + layout().footerY - lift() - SECTION }
+                width = basicWidthConstraint { (this@BrassQuestCard.getWidth() - 2f).coerceAtLeast(0f) }
+                height = basicHeightConstraint { if (lift() > 0f) layout().footerH + SECTION + PAD - 1f else 0f }
+            }
+        }
+
+        // Nothing under it is meant, and it does nothing itself.
+        override fun isPointInside(x: Float, y: Float): Boolean = lift() > 0f && super.isPointInside(x, y)
+
+        override fun draw(matrixStack: UMatrixStack) {
+            val g = layout()
+            val card = this@BrassQuestCard
+            if (lift() > 0f) {
+                val x1 = getLeft(); val x2 = getRight(); val y1 = getTop()
+                BrassPaint.rect(matrixStack, x1, y1, x2, getBottom(), c(if (card.selected) Colors.UI_INNER_BG_SELECTED else Colors.UI_INNER_BG))
+                BrassPaint.rect(matrixStack, x1 + PAD - 1f, y1, x2 - PAD + 1f, y1 + 1f, c(Colors.UI_INNER_BORDER))
+            }
+            if (g.barY >= 0f && !collapsed) footerBar(matrixStack, card.getLeft(), card.getTop() - lift(), g, status())
+            super.draw(matrixStack)
+        }
+    }
+
+    private fun footerBar(m: UMatrixStack, x: Float, y: Float, g: Geo, st: BrassQuest.Status) {
+        val f = shownFraction.advance()
+        val pct = "${(f * 100).roundToInt()}%"
+        val pw = BrassFont.width(this, pct)
+        bar(m, x + PAD, y + g.barY + 1f, x + g.barRight - pw - 6f, f, st)
+        BrassFont.draw(m, this, pct, x + g.barRight - pw, y + g.footerY + floor((KEY_H - BrassFont.LINE) / 2f) + 1f, c(Colors.UI_TEXT_HOVER))
+    }
 
     private var shownQuest: BrassQuest? = null
     private var swapT = 1f
@@ -606,13 +675,6 @@ class BrassQuestCard @JvmOverloads constructor(
             val pw = BrassFont.width(this, pct)
             bar(m, x + PAD, y + g.barRowY + 2f, x + w - PAD - pw - 6f, f, st)
             BrassFont.draw(m, this, pct, x + w - PAD - pw, y + g.barRowY, c(Colors.UI_TEXT_HOVER))
-        }
-        if (g.barY >= 0f) {
-            val f = shownFraction.advance()
-            val pct = "${(f * 100).roundToInt()}%"
-            val pw = BrassFont.width(this, pct)
-            bar(m, x + PAD, y + g.barY + 1f, x + g.barRight - pw - 6f, f, st)
-            BrassFont.draw(m, this, pct, x + g.barRight - pw, y + g.footerY + floor((KEY_H - BrassFont.LINE) / 2f) + 1f, c(Colors.UI_TEXT_HOVER))
         }
     }
 
@@ -791,22 +853,23 @@ class BrassQuestCard @JvmOverloads constructor(
         val cw = if (counter.isEmpty()) 0f else BrassFont.width(this, counter)
         val lx = x + CHECK + 4f
         var room = x + w - lx - (if (cw > 0f) cw + 6f else 0f)
-        val label = if (o.hidden) "???" else o.label
         val col = when {
             o.done || failed -> Colors.UI_TEXT_DARK
             o.optional -> Colors.UI_TEXT
             else -> Colors.UI_TEXT
         }
-        val shown = BrassFont.fit(this, label, room)
-        BrassFont.draw(m, this, shown, lx, ry, c(col))
-        if (o.done && shown.isNotEmpty()) {
-            val sw = BrassFont.width(this, shown)
-            BrassPaint.rect(m, lx, ry + 3f, lx + sw, ry + 4f, c(Colors.UI_TEXT_DARK))
+        val lines = objectiveLines(o, w)
+        lines.forEachIndexed { i, line ->
+            val ly = ry + i * BrassFont.LINE
+            BrassFont.draw(m, this, line, lx, ly, c(col))
+            if (o.done && line.isNotEmpty()) BrassPaint.rect(m, lx, ly + 3f, lx + BrassFont.width(this, line), ly + 4f, c(Colors.UI_TEXT_DARK))
         }
+        val shown = lines.last()
+        val last = ry + (lines.size - 1) * BrassFont.LINE
         if (o.optional) {
             room -= BrassFont.width(this, shown) + 4f
             val opt = "optional"
-            if (BrassFont.width(this, opt) <= room) BrassFont.draw(m, this, opt, lx + BrassFont.width(this, shown) + 4f, ry, c(Colors.UI_ELEMENT_BORDER_HOVER))
+            if (BrassFont.width(this, opt) <= room) BrassFont.draw(m, this, opt, lx + BrassFont.width(this, shown) + 4f, last, c(Colors.UI_ELEMENT_BORDER_HOVER))
         }
         if (cw > 0f) {
             BrassFont.draw(m, this, counter, x + w - cw, ry, c(if (o.done) Colors.UI_ACCENT else Colors.UI_TEXT_DARK))
@@ -814,7 +877,7 @@ class BrassQuestCard @JvmOverloads constructor(
         if (bars && style == Style.FULL && showObjectiveBars && o.target > 1) {
             val ease = objectiveEase.getOrPut(o) { BrassEased(o.fraction, speed = 9f) }
             ease.target = o.fraction
-            val by = ry + BrassFont.LINE + BAR_GAP
+            val by = last + BrassFont.LINE + BAR_GAP
             if (o.done) BrassCard.filledTrack(m, lx, by, x + w, by + BAR_H, ease.advance())
             else BrassCard.filledTrack(m, lx, by, x + w, by + BAR_H, ease.advance(), Colors.BRASS_700, Colors.BRASS_500)
         }

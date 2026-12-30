@@ -2,7 +2,6 @@
 package net.swzo.brass.ui.kit.input
 
 import gg.essential.elementa.components.UIContainer
-import gg.essential.elementa.constraints.SiblingConstraint
 import gg.essential.elementa.dsl.*
 import net.swzo.brass.ui.kit.base.BrassAccent
 import net.swzo.brass.ui.kit.base.BrassState
@@ -50,8 +49,21 @@ class BrassTabSwitch(
 
     var shrinkToFit: Boolean = false
 
+    /**
+     * Tabs that don't fit go on a further row, with their whole names, instead of being cut short. Give the
+     * component the height it needs: `basicHeightConstraint { tabs.heightFor(18f) }`.
+     */
+    var wrap: Boolean = false
+
+    private fun rows(): IntArray = BrassTabRows.of(FloatArray(options.size) { tabWidth(it) }, getWidth(), GAP)
+
+    private fun rowCount(): Int = if (wrap && options.isNotEmpty()) rows().last() + 1 else 1
+
+    /** How tall it is with rows of [rowHeight]: one row, or as many as [wrap] needs at its width. */
+    fun heightFor(rowHeight: Float): Float = rowCount().let { it * rowHeight + (it - 1) * ROW_GAP }
+
     private fun shrink(): Float {
-        if (!shrinkToFit || options.isEmpty()) return 1f
+        if (wrap || !shrinkToFit || options.isEmpty()) return 1f
         val gaps = GAP * (options.size - 1)
         val natural = contentWidth() - gaps
         return if (natural <= 0f) 1f else ((getWidth() - gaps) / natural).coerceIn(0f, 1f)
@@ -72,18 +84,27 @@ class BrassTabSwitch(
             tab.selectable = true
             tab.selected = i == initialIndex
             tab.constrain {
-                x = if (i == 0) 0.pixels() else SiblingConstraint(GAP)
-                y = 0.pixels()
+                x = basicXConstraint { left(i) }
+                y = basicYConstraint { this@BrassTabSwitch.getTop() + if (wrap) rows()[i] * (rowHeight() + ROW_GAP) else 0f }
                 width = if (equalWidths) {
                     basicWidthConstraint { ((this@BrassTabSwitch.getWidth() - GAP * (n - 1)) / n).coerceAtLeast(0f) }
                 } else {
-                    basicWidthConstraint { tabWidth(i) * shrink() }
+                    basicWidthConstraint { (tabWidth(i) * shrink()).let { if (wrap) it.coerceAtMost(this@BrassTabSwitch.getWidth()) else it } }
                 }
-                height = 100.percent()
+                height = basicHeightConstraint { rowHeight() }
             } childOf this
             tabs.add(tab)
         }
         holder.onChange(onChange)
+    }
+
+    private fun rowHeight(): Float = rowCount().let { (getHeight() - (it - 1) * ROW_GAP) / it }
+
+    private fun left(index: Int): Float {
+        val rows = if (wrap) rows() else null
+        var x = getLeft()
+        for (i in 0 until index) if (rows == null || rows[i] == rows[index]) x += tabs[i].getWidth() + GAP
+        return x
     }
 
     private fun tabWidth(index: Int): Float {
@@ -150,5 +171,8 @@ class BrassTabSwitch(
         private const val PAD = 9f
         private const val MIN_W = 28f
         private const val GAP = 1f
+        /** A keycap's lip reaches below it. */
+        private const val ROW_GAP = 5f
+
     }
 }

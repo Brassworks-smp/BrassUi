@@ -96,6 +96,7 @@ class BrassContextMenu private constructor(
     // Enter reaches both the search field's onSubmit and the menu's key handler.
     private var activated = false
     private var openedAt = 0L
+    private var anchor: List<Float>? = null
 
     companion object {
         private const val EDGE = BrassMetrics.FLOATING_EDGE
@@ -253,7 +254,7 @@ class BrassContextMenu private constructor(
                     rows += null
                 } else {
                     val row = BrassButton(item.label ?: "", BrassAccent.DEFAULT) {
-                        item.action?.invoke(); dismiss()
+                        anchor = null; item.action?.invoke(); dismiss() // it may open the next menu in the same place
                     }.apply {
                         centered = false
                         chrome = BrassChrome.FLAT
@@ -290,7 +291,7 @@ class BrassContextMenu private constructor(
 
                 pinnedItems.forEachIndexed { i, item ->
                     val row = BrassButton(item.label ?: "", BrassAccent.DEFAULT) {
-                        item.action?.invoke(); dismiss()
+                        anchor = null; item.action?.invoke(); dismiss() // it may open the next menu in the same place
                     }.apply {
                         centered = false
                         chrome = BrassChrome.FLAT
@@ -355,6 +356,7 @@ class BrassContextMenu private constructor(
         val index = highlightedIndex
         if (index !in allItems.indices || allItems[index].isSeparator) return
         activated = true
+        anchor = null
         allItems[index].action?.invoke()
         dismiss()
     }
@@ -406,7 +408,15 @@ class BrassContextMenu private constructor(
     }
 
     fun show(screenRoot: UIComponent, x: Float, y: Float, anchorTop: Float? = null) {
+        // A button's own menu (it names its top): pressed again while it is open, it closes.
+        val was = open
+        val at = anchorTop?.let { listOf(x, y, it) }
+        if (at != null && was != null && was.root === screenRoot && was.anchor == at) {
+            was.dismiss()
+            return
+        }
         closeOpen()
+        anchor = at
         wire(screenRoot)
         root = screenRoot
         openedAt = System.nanoTime()
