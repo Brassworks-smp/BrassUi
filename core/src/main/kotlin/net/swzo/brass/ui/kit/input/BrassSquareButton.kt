@@ -30,6 +30,9 @@ class BrassSquareButton(
         onMouseClick { e -> if (active && e.mouseButton == 0) onClick() }
     }
 
+    /** Enter while it has the focus, or a click on a row bound to it. */
+    override fun proxyActivate() { if (active) onClick() }
+
     override fun drawContent(m: UMatrixStack, x: Int, y: Int, w: Int, h: Int) {
         val size = (min(w, h) * iconScale).roundToInt().coerceAtLeast(5).toFloat()
         val ix = x + (w - size) / 2f
