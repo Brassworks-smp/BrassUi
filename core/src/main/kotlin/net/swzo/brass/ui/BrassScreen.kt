@@ -241,14 +241,24 @@ open class BrassScreen(
         // frame. Collection stays on with dev mode off - it is a few integer increments, and stats
         // that only exist while you are watching cannot catch a regression.
         // One clock reading for the whole frame; everything that eases reads it (see BrassClock).
-        BrassClock.beginFrame()
+        // A screen drawn beneath another is part of that one's frame: a second start would halve every step,
+        // and make a quest tree think it had been out of view.
+        if (!beneath) BrassClock.beginFrame()
         // Dispose anything that has left the tree since the last sweep - see BrassLifecycle.
         BrassLifecycle.sweep()
         BrassStats.beginFrame(window)
         BrassTooltip.cursor(mouseX.toFloat(), mouseY.toFloat())
 
         // The screen this one opened over, as it draws itself (no mouse: nothing under there is hovered).
-        under?.let { BrassPlatform.current?.drawScreenUnder(it, matrixStack, partialTicks) }
+        under?.let {
+            val before = beneath
+            beneath = true
+            try {
+                BrassPlatform.current?.drawScreenUnder(it, matrixStack, partialTicks)
+            } finally {
+                beneath = before
+            }
+        }
 
         // Attach/detach the docked dev panel before the tree draws, so it renders as part of the normal
         // pass (under a BrassDevLayer that keeps it out of the stats) and shrinks the content beside it.
@@ -430,6 +440,9 @@ open class BrassScreen(
         /** A dim the game (or the screen beneath) shows through: for menus over the world or a map. */
         @JvmField
         val SEE_THROUGH = Color(8, 8, 10, 120)
+
+        /** While a screen draws the one it opened over. */
+        private var beneath = false
 
         private const val EDGE_PAD = 10f
 
