@@ -32,7 +32,8 @@ import net.swzo.brass.ui.kit.text.BrassTextField
 class BrassPages @JvmOverloads constructor(
     private val lazy: Boolean = true,
     private val pad: Float = 0f,
-    private val slide: Slide = Slide.NONE,
+    /** How a switch the player makes moves; it can change later (a sidebar's pages shown under a row of tabs, say). */
+    var slide: Slide = Slide.NONE,
 ) : UIContainer() {
 
     /** How switching pages moves: not at all, sideways (tabs), or up and down (a nav rail). */

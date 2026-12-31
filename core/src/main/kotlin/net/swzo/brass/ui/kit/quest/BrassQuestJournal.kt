@@ -90,6 +90,11 @@ class BrassQuestJournal @JvmOverloads constructor(
 
     private val entries = ArrayList<Entry>()
     private val pages = BrassPages(lazy = true, slide = BrassPages.Slide.VERTICAL)
+
+    /** How its pages move when the player goes to another: up and down with the sidebar; sideways for a host that shows them as tabs. */
+    var slide: BrassPages.Slide
+        get() = pages.slide
+        set(value) { pages.slide = value }
     private val side = BrassSidebar(pages).also {
         it.revealColor = { BrassQuestCard.gold() }
         it.compactBelow = SIDE_COMPACT * 2f
