@@ -75,6 +75,12 @@ class BrassQuestTree @JvmOverloads constructor(
     /** An AVAILABLE quest whose prerequisites are not all finished shows (and acts) as LOCKED. */
     var autoLock = true
 
+    /** The hover text under a quest's title, for a tree of other things than quests; null: its status and objectives. */
+    var describe: ((BrassQuest) -> String?)? = null
+
+    /** Finished quests keep their colours and the ones not started are dim: a tree of what was done rather than what's left. */
+    var finishedBright = false
+
     /** Master switch for every animation (entrance, motes, glides, pulses). */
     var animated = true
 
@@ -419,7 +425,7 @@ class BrassQuestTree @JvmOverloads constructor(
 
         init {
             enableEffect(ScissorEffect())
-            BrassTooltip.attachLazy(this, { hover?.quest?.title ?: "" }, { hover?.let { details(it) } })
+            BrassTooltip.attachLazy(this, { hover?.quest?.title ?: "" }, { hover?.let { n -> describe.let { if (it != null) it(n.quest) else details(n) } } })
 
             onMouseClick { e ->
                 if (e.mouseButton != 0) return@onMouseClick
@@ -688,7 +694,9 @@ class BrassQuestTree @JvmOverloads constructor(
             val s = sizeOf(id)
             val ms = n.quest.milestone
             val st = displayStatus(n)
-            val tint = statusColor(st)
+            val bright = finishedBright && st == BrassQuest.Status.CLAIMED
+            val faint = finishedBright && st == BrassQuest.Status.AVAILABLE
+            val tint = if (bright) Colors.UI_ACCENT else if (faint) Colors.UI_ELEMENT_BORDER_HOVER else statusColor(st)
             val lockedMix = 1f - a.unlock.coerceIn(0f, 1f)
             val alpha = ap
             val hot = a.hover
@@ -721,7 +729,7 @@ class BrassQuestTree @JvmOverloads constructor(
 
             val baseFill = when {
                 ms -> Colors.mix(Colors.UI_ELEMENT_BG, BrassQuestCard.goldDeep(), 0.4f * (1f - lockedMix))
-                st == BrassQuest.Status.CLAIMED -> Colors.UI_INNER_BG
+                faint || st == BrassQuest.Status.CLAIMED && !bright -> Colors.UI_INNER_BG
                 else -> Colors.UI_ELEMENT_BG
             }
             val fill = Colors.mix(baseFill, Colors.UI_ELEMENT_BG_HOVER, hot)
@@ -739,9 +747,9 @@ class BrassQuestTree @JvmOverloads constructor(
                 BrassIcons.draw(m, BrassIcons.LOCK, x1 + floor((s - 8f) / 2f), y1 + floor((s - 8f) / 2f), 8f, c(Colors.UI_TEXT_DARK, lockedMix * alpha))
             }
             if (lockedMix < 0.98f) {
-                val iconTint = if (st == BrassQuest.Status.CLAIMED) Colors.mix(Colors.UI_ACCENT, Colors.UI_TEXT_DARK, 0.45f) else tint
+                val iconTint = if (st == BrassQuest.Status.CLAIMED && !bright) Colors.mix(Colors.UI_ACCENT, Colors.UI_TEXT_DARK, 0.45f) else tint
                 val k = (1f - lockedMix) * alpha
-                QuestIcon.draw(m, n.quest, x1, y1, s, if (s >= 22f) 16f else 8f, c(iconTint, k), entranceFade * k, st == BrassQuest.Status.CLAIMED)
+                QuestIcon.draw(m, n.quest, x1, y1, s, if (s >= 22f) 16f else 8f, c(iconTint, k), entranceFade * k, faint || st == BrassQuest.Status.CLAIMED && !bright)
             }
 
             if (st == BrassQuest.Status.ACTIVE && a.progress >= 0f) {
